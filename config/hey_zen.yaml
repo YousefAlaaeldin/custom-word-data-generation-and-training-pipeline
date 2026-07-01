@@ -1,0 +1,234 @@
+# =============================================================================
+# Hey-Zen wake-word training pipeline — single source of truth.
+# No values are hard-coded in the Python code; everything lives here.
+# Run any CLI with `--config path/to/this.yaml` to override.
+# =============================================================================
+
+wakeword: "hey zen"
+seed: 1337
+
+# ---------------------------------------------------------------------------
+# Paths (relative entries are resolved against the project root = the folder
+# that contains this config/ directory). Absolute paths are used as-is.
+# ---------------------------------------------------------------------------
+paths:
+  dataset_dir:       "dataset"
+  positive_dir:      "dataset/positive"
+  hard_negative_dir: "dataset/hard_negative"
+  negative_dir:      "dataset/negative"
+  noise_dir:         "dataset/noise"
+  output_dir:        "output"
+  manifest:          "dataset/manifest.csv"
+
+# ---------------------------------------------------------------------------
+# Audio contract — matches the ESP32-S3 device (16 kHz / mono / 16-bit PCM).
+# A fixed window is classified; the window slides on-device at mic_test.hop_ms.
+# ---------------------------------------------------------------------------
+audio:
+  sample_rate:      16000
+  channels:         1
+  bit_depth:        16
+  clip_duration_ms: 1500
+
+# ---------------------------------------------------------------------------
+# Feature frontend. `backend` selects the spectrogram implementation:
+#   librosa        -> portable NumPy/librosa log-mel (default, Windows-safe)
+#   micro_frontend -> TFLM audio_microfrontend op (best on-device parity)
+#   mfcc           -> MFCC features
+# ---------------------------------------------------------------------------
+features:
+  backend:        "librosa"          # log-mel; reproduced exactly in C on-device (reuses kissfft)
+  num_mel_bins:   40
+  window_size_ms: 30
+  window_step_ms: 20
+  fmin:           0
+  fmax:           8000        # Nyquist at 16 kHz
+  log_offset:     1.0e-6
+  # Waveform level normalisation applied before features, identically at train and
+  # inference (mic). This is what keeps the live mic in-distribution.
+  normalize:      "peak"      # peak | none
+  norm_peak:      0.95
+  norm_floor:     0.0015      # peaks below this stay un-normalised (true silence).
+                              # MUST sit just ABOVE the device's silence level but BELOW
+                              # its speech level. On THIS board the AFE res->data is very
+                              # quiet: live silence ~0.0005-0.001, speech peaks low too —
+                              # so 0.02 (laptop-mic level) and even 0.005 left most live
+                              # audio un-normalised -> features collapsed to the log floor
+                              # -> the model saw "silence" -> negative output (~0.44).
+  # mfcc backend only:
+  num_mfcc:       13
+  use_deltas:     false
+  # micro_frontend backend only (TFLM parameters):
+  micro:
+    upper_band_limit: 7500.0
+    lower_band_limit: 125.0
+    enable_pcan:      true
+    pcan_strength:    0.95
+    pcan_offset:      80.0
+    gain_bits:        21
+    enable_log:       true
+    scale_shift:      6
+
+# ---------------------------------------------------------------------------
+# Dataset targets, splits, and the hard-negative phrase list.
+# ---------------------------------------------------------------------------
+dataset:
+  positive_target:      5000
+  hard_negative_target: 5000
+  negative_target:      10000
+  splits:
+    train: 0.8
+    val:   0.1
+    test:  0.1
+  hard_negative_phrases:
+    - "hey ben"
+    - "hey jen"
+    - "hey zane"
+    - "hey sam"
+    - "hey sen"
+    - "hey then"
+    - "hey zen zen"
+    - "zen"
+    - "send"
+    - "then"
+    - "ben"
+    - "jen"
+    - "zane"
+
+# ---------------------------------------------------------------------------
+# Text-to-speech. `engine` picks the primary backend; pyttsx3 is always the
+# offline fallback. Ranges [lo, hi] are sampled uniformly per utterance.
+# ---------------------------------------------------------------------------
+tts:
+  engine: "piper"            # piper | pyttsx3
+  piper:
+    binary:     "piper/piper.exe"   # path to the Piper executable, or "piper" on PATH
+    voices_dir: "piper/voices"      # directory of *.onnx (+ *.onnx.json) voices
+    voices:     []                  # explicit voice list; empty = use all found
+    length_scale: [0.85, 1.15]      # speaking speed (lower = faster)
+    noise_scale:  [0.5, 0.8]        # voice variability
+    noise_w:      [0.6, 0.9]        # phoneme-duration variability
+  pyttsx3:
+    rate:   [120, 200]              # words per minute
+    volume: [0.7, 1.0]
+  # Audio-domain variation applied after synthesis (all engines):
+  variation:
+    pitch_semitones: [-3.0, 3.0]
+    speed:           [0.9, 1.1]
+    volume:          [0.5, 1.0]
+    trim_silence:    true
+
+# ---------------------------------------------------------------------------
+# Data augmentation — applied on-the-fly during training (YAML-toggled).
+# ---------------------------------------------------------------------------
+augmentation:
+  enabled: true
+  noise:
+    enabled: true
+    prob:    0.8
+    snr_db:  [0, 20]
+  time_shift:
+    enabled: true
+    prob:    0.5
+    max_ms:  100
+  volume:
+    enabled: true
+    prob:    0.5
+    gain:    [0.5, 1.5]
+  reverb:
+    enabled: false            # requires pyroomacoustics; skipped if unavailable
+    prob:    0.3
+    room_scale: [0.1, 0.9]
+
+# ---------------------------------------------------------------------------
+# Model. `architecture` selects the builder; per-arch hyper-params below.
+# ---------------------------------------------------------------------------
+model:
+  architecture: "ds_cnn"      # ds_cnn | tiny_cnn | mobilenet_tiny
+  ds_cnn:
+    stem_filters: 32       # small + S3-native (esp-nn) so inference is real-time on-device
+    stem_kernel:  [3, 3]   # was [10,4]: a [10,4] conv over a 1-channel input can't use the
+                           # S3 vector unit and dominated inference time; 3x3 is ~4x cheaper
+                           # and hits esp-nn's optimised path.
+    blocks:       4
+    filters:      32       # was 80
+    downsample_blocks: 1   # first separable block strides 2 -> 4x cheaper pointwise convs
+    dropout:      0.25
+  tiny_cnn:
+    filters: [32, 32]
+    dropout: 0.2
+  mobilenet_tiny:
+    alpha:   0.25
+    dropout: 0.2
+
+# ---------------------------------------------------------------------------
+# Training.
+# ---------------------------------------------------------------------------
+training:
+  batch_size:    64
+  epochs:        50
+  optimizer:     "adam"
+  learning_rate: 0.001
+  class_weight:  "balanced"   # balanced | none
+  # Extra multiplier on training samples whose manifest source == "recording"
+  # (the clips you captured ON the device via the sampler). They are a tiny
+  # minority of the set but are the only truly in-domain audio, so we upweight
+  # them so they dominate the loss. This is the MAIN knob to fix "everything
+  # reads ~0.5 on the device". Stacks on top of the balanced class weight.
+  # 1.0 disables it; try 10 / 20 / 30.
+  recording_weight: 20.0
+  lr_schedule:
+    enabled:  true
+    factor:   0.5
+    patience: 4
+    min_lr:   1.0e-5
+  early_stopping:
+    enabled:  true
+    monitor:  "val_auc"
+    mode:     "max"
+    patience: 8
+  checkpoint:
+    monitor:       "val_auc"
+    mode:          "max"
+    period_epochs: 5          # also save a checkpoint every N epochs
+
+# ---------------------------------------------------------------------------
+# TFLite export.
+# ---------------------------------------------------------------------------
+export:
+  float32:               true
+  int8:                  true
+  representative_samples: 300
+  emit_c_array:          false
+
+# ---------------------------------------------------------------------------
+# Evaluation. threshold_sweep = [start, stop, step] (inclusive of start).
+# ---------------------------------------------------------------------------
+evaluation:
+  threshold_sweep: [0.05, 0.95, 0.05]
+  target_fp_per_hour: 1.0
+
+# ---------------------------------------------------------------------------
+# Live laptop-mic test.
+# ---------------------------------------------------------------------------
+mic_test:
+  device:              null   # null = system default input device
+  hop_ms:              100    # how often inference runs (sliding-window cadence)
+  threshold:           0.5    # default; evaluate.py can recommend a better value
+  trigger_consecutive: 2      # N consecutive windows over threshold => detection
+  refractory_ms:       1000   # minimum gap between reported detections
+
+# ---------------------------------------------------------------------------
+# Smoke test — tiny fast end-to-end run (`--smoke`) to validate wiring.
+# These values override the matching keys above when --smoke is passed.
+# ---------------------------------------------------------------------------
+smoke:
+  positive_target:        20
+  hard_negative_target:   20
+  negative_target:        30
+  epochs:                 1
+  batch_size:             8
+  representative_samples: 10
+
+logging:
+  level: "INFO"

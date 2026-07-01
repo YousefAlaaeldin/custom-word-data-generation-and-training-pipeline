@@ -1,0 +1,3 @@
+# Normalize line endings across OSes; treat audio as binary.
+* text=auto
+*.wav binary

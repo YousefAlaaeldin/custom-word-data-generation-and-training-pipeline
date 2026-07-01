@@ -1,0 +1,25 @@
+# Hey-Zen wake-word pipeline — Python dependencies.
+# Install into the dedicated env (see environment.yml / README.md).
+# Tested target: Python 3.11 on Windows (CPU-only TensorFlow).
+
+# --- Core ML / audio ---
+tensorflow>=2.16,<2.20      # tf.keras (Keras 3) + tf.lite converter; CPU wheels on Windows
+numpy>=1.26
+librosa>=0.10               # log-mel / MFCC frontends + resampling
+soundfile>=0.12             # WAV/FLAC/OGG I/O (libsndfile)
+sounddevice>=0.4            # laptop-mic capture for test_mic.py (bundles PortAudio)
+scikit-learn>=1.3           # metrics, ROC-AUC, confusion matrix, splits
+matplotlib>=3.7             # training plots + confusion-matrix figures
+pyyaml>=6.0                 # config loading
+tqdm>=4.66                  # progress bars
+
+# --- Text-to-speech (offline fallback; always works on Windows via SAPI5) ---
+pyttsx3>=2.90
+
+# --- Testing ---
+pytest>=7.4
+
+# --- Optional (uncomment if you want them) ---
+# piper-tts>=1.2            # Piper neural TTS via pip. On Windows the standalone
+#                           # binary (see README) is the recommended path instead.
+# pyroomacoustics>=0.7      # reverb augmentation; pipeline skips reverb if absent.

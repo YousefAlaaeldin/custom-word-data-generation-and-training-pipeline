@@ -1,0 +1,48 @@
+# =============================================================================
+# What is intentionally NOT committed.
+#
+# The full dataset (~2.8 GB) and the Piper binary/voices (~450 MB) are
+# regenerable/downloadable, so they stay out of git. A tiny, illustrative
+# subset lives in  examples/  and IS committed (see examples/README.md).
+# =============================================================================
+
+# --- Generated / large data (regenerate: download_negatives.py + generate_dataset.py) ---
+dataset/positive/
+dataset/hard_negative/
+dataset/negative/
+dataset/noise/
+dataset/_downloads/
+dataset/manifest.csv
+
+# keep empty dataset folders tracked (so the layout is obvious after clone)
+!dataset/**/.gitkeep
+
+# committed example clips are the ONE thing under audio we DO want tracked
+!examples/
+!examples/**
+
+# --- Piper binary + voice models (download separately, see README) ---
+piper/
+
+# --- Training / evaluation / export outputs ---
+output/
+!output/.gitkeep
+
+# --- Python / tooling caches ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+features_cache/
+*.log
+
+# --- Editors / OS cruft ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Environments ---
+.venv/
+.conda/
+env/

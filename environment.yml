@@ -1,0 +1,18 @@
+# Dedicated conda environment for the Hey-Zen pipeline.
+#
+#   conda env create -f environment.yml
+#   conda activate heyzen
+#
+# Python 3.11 is chosen deliberately: the local 3.13/3.14 interpreters are too
+# new for stable TensorFlow wheels. ffmpeg + libsndfile come from conda-forge so
+# librosa/soundfile can decode podcasts/audiobooks (mp3/m4a) for negatives.
+name: heyzen
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - ffmpeg
+  - libsndfile
+  - pip:
+      - -r requirements.txt

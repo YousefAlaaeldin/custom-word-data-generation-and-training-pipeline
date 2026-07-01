@@ -1,0 +1,15 @@
+[project]
+name = "hey-zen-wakeword"
+version = "0.1.0"
+description = "Local 'Hey Zen' wake-word training pipeline producing TFLite models for ESP32-S3."
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "slow: end-to-end tests that build/fit a model (deselect with -m 'not slow').",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
